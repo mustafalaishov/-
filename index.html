@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Şikayətlər — İşıqlandırma</title>
+<style>
+:root{--bg:#f3f5f7;--card:#fff;--ink:#16202a;--mute:#5d6b78;--line:#dde3e8;--brand:#0f5c7a;
+--ok:#1a7f4b;--okbg:#e2f4ea;--bad:#6b7280;--badbg:#eceef1;--wait:#b45309;--waitbg:#fdf0d9}
+@media(prefers-color-scheme:dark){:root{--bg:#10161b;--card:#192229;--ink:#e8eef2;--mute:#9aa9b5;--line:#2a3640;--brand:#5bb7d9;
+--ok:#5fd394;--okbg:#17352a;--bad:#aab3bd;--badbg:#27303a;--wait:#f5b85c;--waitbg:#3b2d14}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+.top{display:flex;align-items:center;gap:8px}
+h1{font-size:17px;margin:0;flex:1}
+button{font:inherit;color:inherit;cursor:pointer}
+.ib{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:7px 11px}
+.ib.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.kpi div{background:var(--bg);border-radius:10px;padding:6px 8px;text-align:center}
+.kpi b{display:block;font-size:19px}.kpi span{font-size:11px;color:var(--mute)}
+input,select,textarea{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:5px 12px;font-size:13px;white-space:nowrap}
+.chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+main{padding:12px;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));max-width:1200px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.badge{font-size:12px;font-weight:600;border-radius:99px;padding:2px 10px}
+.s-ok{background:var(--okbg);color:var(--ok)}.s-bad{background:var(--badbg);color:var(--bad)}.s-wait{background:var(--waitbg);color:var(--wait)}
+.time{font-size:12px;color:var(--mute)}
+.addr{font-weight:700;font-size:16px}
+.txt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.foot{font-size:13px;color:var(--mute);align-items:flex-end}
+.call{background:var(--brand);color:#fff;text-decoration:none;border-radius:10px;padding:7px 12px;font-size:14px;white-space:nowrap}
+.empty,.err{text-align:center;color:var(--mute);padding:30px;grid-column:1/-1}
+.err{color:#c0392b}
+#ov{position:fixed;inset:0;background:#0007;display:none;z-index:9;align-items:flex-end;justify-content:center}
+#ov.open{display:flex}
+#sheet{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));animation:up .2s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.5}}
+@media(min-width:700px){#ov{align-items:center}#sheet{border-radius:18px}}
+dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{color:var(--mute);font-size:13px}dd{margin:0;word-break:break-word}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#16202a;color:#fff;padding:10px 18px;border-radius:99px;z-index:20;display:none}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+#rf{display:inline-block}.spin{animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin,#sheet{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>İşıqlandırma şikayətləri</h1>
+    <button class="ib" id="sort" title="Çeşidləmə">↓ Yeni</button>
+    <button class="ib" id="refresh" title="Yenilə"><span id="rf">⟳</span></button>
+  </div>
+  <div class="kpi" id="kpi"></div>
+  <input id="q" type="search" placeholder="Ünvan, ad, nömrə və ya şikayət üzrə axtar">
+  <div class="chips" id="fs"></div>
+  <div class="chips" id="fi"></div>
+</header>
+<main id="list"><div class="empty">Yüklənir…</div></main>
+<div id="ov"><div id="sheet"></div></div>
+<div id="toast"></div>
+
+<script>
+const SHEET_ID = "1QflhPOsyVLxJGpqqB95lnjVhJmhwiAb-x39gkm0WWtA", TAB = "Şikayətlər";
+const CACHE_KEY = "complaints_cache_v1";
+const POLL_MS = 8000, FETCH_MS = 4500;
+const STATUSES = ["Gözləmədə", "Həll Olunub", "Əsassız Məlumat"];
+
+let rows = [], newestFirst = true, fStatus = "", fWho = "", snap = null, lastKey = "", loading = false;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cls = s => s === "Həll Olunub" ? "s-ok" : s === "Əsassız Məlumat" ? "s-bad" : "s-wait";
+const st = r => r.status && r.status.trim() ? r.status.trim() : "Gözləmədə";
+
+function ts(t) {
+  const m = String(t).match(/(\d+)[./](\d+)[./](\d+)(?:\s+(\d+):(\d+))?/);
+  if (!m) return 0;
+  const dot = String(t).includes(".");
+  const [d, mo] = dot ? [m[1], m[2]] : [m[2], m[1]];
+  return new Date(m[3], mo - 1, d, m[4] || 0, m[5] || 0).getTime();
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2200); }
+
+function parseCsvRows(csvText) {
+  const matrix = [];
+  let row = [], cell = "", inQuotes = false;
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i], next = csvText[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') { cell += '"'; i++; }
+      else if (ch === '"') { inQuotes = false; }
+      else { cell += ch; }
+    } else {
+      if (ch === '"') { inQuotes = true; }
+      else if (ch === ",") { row.push(cell); cell = ""; }
+      else if (ch === "\r" && next === "\n") { row.push(cell); matrix.push(row); row = []; cell = ""; i++; }
+      else if (ch === "\n" || ch === "\r") { row.push(cell); matrix.push(row); row = []; cell = ""; }
+      else { cell += ch; }
+    }
+  }
+  if (cell.length || row.length) { row.push(cell); matrix.push(row); }
+  if (matrix.length < 2) throw new Error("CSV boşdur və ya giriş tələb olunur");
+  const headers = matrix[0].map(h => (h || "").trim().toLowerCase());
+  const cI = headers.indexOf("İcraçı".toLowerCase()), cS = headers.indexOf("status");
+  return matrix.slice(1).map((v, n) => ({
+    row: n + 2,
+    time: (v[0] || "").trim(),
+    name: (v[1] || "").trim(),
+    phone: (v[2] || "").trim(),
+    address: (v[3] || "").trim(),
+    text: (v[4] || "").trim(),
+    icraci: cI >= 0 ? (v[cI] || "").trim() : "",
+    status: cS >= 0 ? (v[cS] || "").trim() : "",
+    supervisor: (v[12] || "").trim(),
+    notes: (v[14] || "").trim(),
+    doneAt: (v[16] || "").trim()
+  })).filter(r => r.time || r.address || r.text);
+}
+
+function parseGvizJson(j) {
+  if (!j || !j.table || !Array.isArray(j.table.cols) || !Array.isArray(j.table.rows)) {
+    throw new Error("Cədvəl quruluşu oxunmadı");
+  }
+  const lab = j.table.cols.map(c => (c.label || "").trim().toLowerCase());
+  const ix = (n, d) => { const i = lab.indexOf(n.toLowerCase()); return i >= 0 ? i : d; };
+  const cI = ix("İcraçı", -1), cS = ix("Status", -1);
+  const g = (c, i) => { const x = c[i]; return x ? String(x.f ?? x.v ?? "") : ""; };
+  return j.table.rows.map((r, n) => {
+    const c = r.c || [];
+    return {
+      row: n + 2, time: g(c, 0), name: g(c, 1), phone: g(c, 2), address: g(c, 3), text: g(c, 4),
+      icraci: cI >= 0 ? g(c, cI) : "", status: cS >= 0 ? g(c, cS) : "",
+      supervisor: g(c, 12), notes: g(c, 14), doneAt: g(c, 16)
+    };
+  }).filter(r => r.time || r.address || r.text);
+}
+
+async function fetchT(url, ms, init) {
+  const ac = new AbortController(), h = setTimeout(() => ac.abort(), ms);
+  try { return await fetch(url, Object.assign({ cache: "no-store" }, init || {}, { signal: ac.signal })); }
+  catch (e) { throw new Error(e && e.name === "AbortError" ? "vaxt aşımı" : (e && e.message) || "şəbəkə xətası"); }
+  finally { clearTimeout(h); }
+}
+
+async function viaGvizFetch() {
+  const u = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(TAB)}&_t=${Date.now()}`;
+  const res = await fetchT(u, FETCH_MS);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const t = await res.text();
+  const start = t.indexOf("{"), end = t.lastIndexOf("}");
+  if (start === -1 || end === -1) throw new Error("JSON tapılmadı");
+  return parseGvizJson(JSON.parse(t.slice(start, end + 1)));
+}
+
+async function viaCsvFetch() {
+  const u = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(TAB)}&_t=${Date.now()}`;
+  const res = await fetchT(u, FETCH_MS);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const t = await res.text();
+  if (/<!doctype html>|<html/i.test(t)) throw new Error("CSV əvəzinə HTML qayıtdı");
+  return parseCsvRows(t);
+}
+
+function viaGvizJsonp() {
+  return new Promise((resolve, reject) => {
+    const cbName = "__gvizCb_" + Date.now() + "_" + Math.floor(Math.random() * 10000);
+    const script = document.createElement("script");
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      reject(new Error("vaxt aşımı"));
+    }, 8000);
+
+    function cleanup() {
+      clearTimeout(timer);
+      try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }
+
+    window[cbName] = function(j) {
+      if (done) return;
+      done = true;
+      cleanup();
+      try { resolve(parseGvizJson(j)); } catch (err) { reject(err); }
+    };
+
+    script.onerror = function() {
+      if (done) return;
+      done = true;
+      cleanup();
+      reject(new Error("script yüklənmədi (protokol/şəbəkə)"));
+    };
+
+    script.src = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json;responseHandler:${cbName}&headers=1&sheet=${encodeURIComponent(TAB)}&_t=${Date.now()}`;
+    document.body.appendChild(script);
+  });
+}
+
+// Promise.any davranışı (köhnə brauzerlər üçün də işləyir): ilk uğurlu nəticə qalib gəlir
+function anyOk(tasks) {
+  return new Promise((resolve, reject) => {
+    let left = tasks.length; const errs = [];
+    tasks.forEach(([name, p]) => p.then(resolve, e => {
+      errs.push(name + ": " + ((e && e.message) || e));
+      if (--left === 0) reject(new Error(errs.join(" | ")));
+    }));
+  });
+}
+
+async function fetchSheetData() {
+  const tasks = [["GViz", viaGvizFetch()], ["CSV", viaCsvFetch()]];
+  try { return await anyOk(tasks); }
+  catch (e) {
+    try { return await viaGvizJsonp(); }
+    catch (e2) { throw new Error(e.message + " | JSONP: " + ((e2 && e2.message) || e2)); }
+  }
+}
+
+function saveCache() { try { localStorage.setItem(CACHE_KEY, snap); } catch (e) {} }
+function setRows(data, sn) { rows = data; snap = sn; saveCache(); }
+
+async function load(manual) {
+  if (loading) return;
+  loading = true; $("#rf").classList.add("spin");
+  try {
+    const data = await fetchSheetData();
+    const sn = JSON.stringify(data);
+    if (sn !== snap) { setRows(data, sn); render(); }
+    if (manual) toast("Yeniləndi");
+  } catch (e) {
+    const detail = esc(e && e.message ? e.message : "Bilinməyən xəta");
+    const protoNote = location.protocol === "file:"
+      ? "<br><small>Qeyd: Faylı birbaşa telefon yaddaşından (file://) açırsınız. Chrome və ya veb ünvan (GitHub Pages / Vercel) üzərindən açmağı yoxlayın.</small>"
+      : "";
+    if (!rows.length) {
+      $("#list").innerHTML = `<div class="err">Məlumat yüklənmədi. Cədvəlin «linki olan hər kəs baxa bilər» rejimində olduğunu və internetinizi yoxlayın.<br><small style="opacity:.85">(${detail})</small>${protoNote}</div>`;
+    } else if (manual) {
+      toast("Yeniləmə alınmadı");
+    }
+  } finally {
+    loading = false; $("#rf").classList.remove("spin");
+  }
+}
+
+function render(force) {
+  const key = JSON.stringify([snap, fStatus, fWho, $("#q").value.trim(), newestFirst]);
+  if (force !== true && key === lastKey) return;
+  lastKey = key;
+  const y = window.scrollY;
+  const n = s => rows.filter(r => st(r) === s).length;
+  $("#kpi").innerHTML = [["Cəmi", rows.length], ["Gözləmədə", n("Gözləmədə")], ["Həll olunub", n("Həll Olunub")], ["Əsassız", n("Əsassız Məlumat")]]
+    .map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
+  const chip = (v, on, l) => `<button class="chip ${on ? "on" : ""}" data-v="${esc(v)}">${esc(l)}</button>`;
+  $("#fs").innerHTML = chip("", !fStatus, "Hamısı") + STATUSES.map(s => chip(s, fStatus === s, s)).join("");
+  const who = [...new Set(rows.map(r => r.icraci.trim()).filter(Boolean))].sort();
+  $("#fi").innerHTML = chip("", !fWho, "Bütün icraçılar") + who.map(w => chip(w, fWho === w, w)).join("");
+
+  const q = $("#q").value.trim().toLowerCase();
+  const list = rows.filter(r => (!fStatus || st(r) === fStatus) && (!fWho || r.icraci.trim() === fWho) &&
+    (!q || [r.address, r.name, r.phone, r.text, r.icraci, r.notes].join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => newestFirst ? ts(b.time) - ts(a.time) : ts(a.time) - ts(b.time));
+  $("#list").innerHTML = list.length ? list.map(r => `
+    <article class="card" data-row="${r.row}">
+      <div class="row"><span class="badge ${cls(st(r))}">${esc(st(r))}</span><span class="time">${esc(r.time)}</span></div>
+      <div class="addr">${esc(r.address || "Ünvan yoxdur")}</div>
+      <div class="txt">${esc(r.text)}</div>
+      <div class="row foot"><div>${esc(r.name)}<br>İcraçı: ${esc(r.icraci || "—")}</div>
+      ${r.phone ? `<a class="call" href="tel:${esc(r.phone.replace(/[^\d+]/g, ""))}">📞 Zəng et</a>` : ""}</div>
+    </article>`).join("") : '<div class="empty">Heç bir şikayət tapılmadı.</div>';
+  window.scrollTo(0, y);
+}
+
+function openSheet(row) {
+  const r = rows.find(x => String(x.row) === String(row)); if (!r) return;
+  const tel = (r.phone || "").replace(/[^\d+]/g, "");
+  $("#sheet").innerHTML = `
+    <div class="row"><span class="badge ${cls(st(r))}">${esc(st(r))}</span><button class="ib" data-close="1">Bağla</button></div>
+    <h2 style="margin:10px 0 4px;font-size:18px">${esc(r.address || "Ünvan yoxdur")}</h2>
+    <p style="margin:0;white-space:pre-wrap">${esc(r.text)}</p>
+    <dl><dt>Status</dt><dd>${esc(st(r))}</dd>
+    <dt>Tarix</dt><dd>${esc(r.time || "—")}</dd>
+    <dt>Ad/Soyad</dt><dd>${esc(r.name || "—")}</dd>
+    <dt>Əlaqə</dt><dd>${tel ? `<a href="tel:${esc(tel)}">${esc(r.phone)}</a>` : "—"}</dd>
+    <dt>İcraçı</dt><dd>${esc(r.icraci || "—")}</dd>
+    <dt>Texniki qeyd</dt><dd style="white-space:pre-wrap">${esc(r.notes || "—")}</dd>
+    <dt>Məsul şəxs</dt><dd>${esc(r.supervisor || "—")}</dd>
+    <dt>Həll vaxtı</dt><dd>${esc(r.doneAt || "—")}</dd></dl>
+    <button class="ib" data-close="1" style="width:100%">Bağla</button>`;
+  $("#ov").classList.add("open");
+}
+
+$("#refresh").onclick = () => load(true);
+$("#sort").onclick = e => { newestFirst = !newestFirst; e.target.textContent = newestFirst ? "↓ Yeni" : "↑ Köhnə"; render(); };
+$("#q").oninput = render;
+$("#fs").onclick = e => { const c = e.target.closest(".chip"); if (c) { fStatus = c.dataset.v; render(); } };
+$("#fi").onclick = e => { const c = e.target.closest(".chip"); if (c) { fWho = c.dataset.v; render(); } };
+$("#list").onclick = e => { if (e.target.closest(".call")) return; const c = e.target.closest(".card"); if (c) openSheet(c.dataset.row); };
+$("#ov").onclick = e => { if (e.target.id === "ov" || e.target.closest("[data-close]")) $("#ov").classList.remove("open"); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#ov").classList.remove("open"); });
+
+try {
+  const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+  if (Array.isArray(c) && c.length) { rows = c; snap = JSON.stringify(c); render(); }
+} catch (e) {}
+load();
+setInterval(() => { if (!document.hidden && !$("#ov").classList.contains("open")) load(); }, POLL_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+window.addEventListener("focus", () => load());
+</script>
+</body>
+</html>
