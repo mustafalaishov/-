@@ -6,9 +6,9 @@
 <title>Şikayətlər — İşıqlandırma</title>
 <style>
 :root{--bg:#f3f5f7;--card:#fff;--ink:#16202a;--mute:#5d6b78;--line:#dde3e8;--brand:#0f5c7a;
---ok:#1a7f4b;--okbg:#e2f4ea;--bad:#6b7280;--badbg:#eceef1;--wait:#b45309;--waitbg:#fdf0d9}
+--ok:#15803d;--okbg:#dcfce7;--bad:#4b5563;--badbg:#e5e7eb;--wait:#b45309;--waitbg:#ffedd5}
 @media(prefers-color-scheme:dark){:root{--bg:#10161b;--card:#192229;--ink:#e8eef2;--mute:#9aa9b5;--line:#2a3640;--brand:#5bb7d9;
---ok:#5fd394;--okbg:#17352a;--bad:#aab3bd;--badbg:#27303a;--wait:#f5b85c;--waitbg:#3b2d14}}
+--ok:#6ee7a0;--okbg:#14532d;--bad:#cbd5e1;--badbg:#334155;--wait:#fdba74;--waitbg:#5a3410}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
 header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
@@ -27,8 +27,14 @@ input,select,textarea{font:inherit;width:100%;padding:10px;border:1px solid var(
 main{padding:12px;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));max-width:1200px;margin:auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.badge{font-size:12px;font-weight:600;border-radius:99px;padding:2px 10px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:99px;padding:3px 11px;white-space:nowrap}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .s-ok{background:var(--okbg);color:var(--ok)}.s-bad{background:var(--badbg);color:var(--bad)}.s-wait{background:var(--waitbg);color:var(--wait)}
+.a-ok{border-left:4px solid var(--ok)}.a-bad{border-left:4px solid var(--bad)}.a-wait{border-left:4px solid var(--wait)}
+.kpi .k-ok{background:var(--okbg)}.kpi .k-bad{background:var(--badbg)}.kpi .k-wait{background:var(--waitbg)}
+.kpi .k-ok b,.kpi .k-ok span{color:var(--ok)}.kpi .k-bad b,.kpi .k-bad span{color:var(--bad)}.kpi .k-wait b,.kpi .k-wait span{color:var(--wait)}
+.chip.on.s-ok{background:var(--ok);border-color:var(--ok)}.chip.on.s-bad{background:var(--bad);border-color:var(--bad)}.chip.on.s-wait{background:var(--wait);border-color:var(--wait)}
+.chip.s-ok,.chip.s-bad,.chip.s-wait{font-weight:600}
 .time{font-size:12px;color:var(--mute)}
 .addr{font-weight:700;font-size:16px}
 .txt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -75,7 +81,23 @@ let rows = [], newestFirst = true, fStatus = "", fWho = "", snap = null, lastKey
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cls = s => s === "Həll Olunub" ? "s-ok" : s === "Əsassız Məlumat" ? "s-bad" : "s-wait";
-const st = r => r.status && r.status.trim() ? r.status.trim() : "Gözləmədə";
+const badge = s => `<span class="badge ${cls(s)}">${esc(s)}</span>`;
+
+// Status normalizasiyası: hərflər/böyük-kiçik fərqi nəzərə alınmır (ə→e, ı→i, ö→o, ü→u, ş→s, ç→c, ğ→g)
+const _fold = t => String(t ?? "").replace(/İ/g, "i").replace(/I/g, "i").toLowerCase()
+  .replace(/ə/g, "e").replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g")
+  .replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+const _cache = new Map();
+function normStatus(raw) {
+  const t = _fold(raw);
+  if (_cache.has(t)) return _cache.get(t);
+  let out = "Gözləmədə";                                   // boş / naməlum / icrada → Gözləmədə
+  if (/\b(esassiz|yalan|yanlis|invalid|legv|rədd|redd|rejected|false)\b/.test(t) || /^esassiz/.test(t)) out = "Əsassız Məlumat";
+  else if (/olunmay|edilmey|olunmur|edilmir|tamamlanmay|bitmey|not resolved|unresolved/.test(t)) out = "Gözləmədə";
+  else if (/^hell\b|\bhell (olun|edil)|tamamlan|bitdi|bitib|yerine yetiril|aradan qaldiril|icra olun|resolved|\bdone\b|\bclosed\b|\bfixed\b|baglan/.test(t)) out = "Həll Olunub";
+  _cache.set(t, out); return out;
+}
+const st = r => normStatus(r.status);
 
 function ts(t) {
   const m = String(t).match(/(\d+)[./](\d+)[./](\d+)(?:\s+(\d+):(\d+))?/);
@@ -255,10 +277,10 @@ function render(force) {
   lastKey = key;
   const y = window.scrollY;
   const n = s => rows.filter(r => st(r) === s).length;
-  $("#kpi").innerHTML = [["Cəmi", rows.length], ["Gözləmədə", n("Gözləmədə")], ["Həll olunub", n("Həll Olunub")], ["Əsassız", n("Əsassız Məlumat")]]
-    .map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
-  const chip = (v, on, l) => `<button class="chip ${on ? "on" : ""}" data-v="${esc(v)}">${esc(l)}</button>`;
-  $("#fs").innerHTML = chip("", !fStatus, "Hamısı") + STATUSES.map(s => chip(s, fStatus === s, s)).join("");
+  $("#kpi").innerHTML = [["Cəmi", rows.length, ""], ["Gözləmədə", n("Gözləmədə"), "k-wait"], ["Həll olunub", n("Həll Olunub"), "k-ok"], ["Əsassız", n("Əsassız Məlumat"), "k-bad"]]
+    .map(([l, v, c]) => `<div class="${c}"><b>${v}</b><span>${l}</span></div>`).join("");
+  const chip = (v, on, l, c) => `<button class="chip ${c || ""} ${on ? "on" : ""}" data-v="${esc(v)}">${esc(l)}</button>`;
+  $("#fs").innerHTML = chip("", !fStatus, "Hamısı") + STATUSES.map(s => chip(s, fStatus === s, s, cls(s))).join("");
   const who = [...new Set(rows.map(r => r.icraci.trim()).filter(Boolean))].sort();
   $("#fi").innerHTML = chip("", !fWho, "Bütün icraçılar") + who.map(w => chip(w, fWho === w, w)).join("");
 
@@ -267,8 +289,8 @@ function render(force) {
     (!q || [r.address, r.name, r.phone, r.text, r.icraci, r.notes].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => newestFirst ? ts(b.time) - ts(a.time) : ts(a.time) - ts(b.time));
   $("#list").innerHTML = list.length ? list.map(r => `
-    <article class="card" data-row="${r.row}">
-      <div class="row"><span class="badge ${cls(st(r))}">${esc(st(r))}</span><span class="time">${esc(r.time)}</span></div>
+    <article class="card ${cls(st(r)).replace("s-", "a-")}" data-row="${r.row}">
+      <div class="row">${badge(st(r))}<span class="time">${esc(r.time)}</span></div>
       <div class="addr">${esc(r.address || "Ünvan yoxdur")}</div>
       <div class="txt">${esc(r.text)}</div>
       <div class="row foot"><div>${esc(r.name)}<br>İcraçı: ${esc(r.icraci || "—")}</div>
@@ -281,10 +303,10 @@ function openSheet(row) {
   const r = rows.find(x => String(x.row) === String(row)); if (!r) return;
   const tel = (r.phone || "").replace(/[^\d+]/g, "");
   $("#sheet").innerHTML = `
-    <div class="row"><span class="badge ${cls(st(r))}">${esc(st(r))}</span><button class="ib" data-close="1">Bağla</button></div>
+    <div class="row">${badge(st(r))}<button class="ib" data-close="1">Bağla</button></div>
     <h2 style="margin:10px 0 4px;font-size:18px">${esc(r.address || "Ünvan yoxdur")}</h2>
     <p style="margin:0;white-space:pre-wrap">${esc(r.text)}</p>
-    <dl><dt>Status</dt><dd>${esc(st(r))}</dd>
+    <dl><dt>Status</dt><dd>${badge(st(r))}</dd>
     <dt>Tarix</dt><dd>${esc(r.time || "—")}</dd>
     <dt>Ad/Soyad</dt><dd>${esc(r.name || "—")}</dd>
     <dt>Əlaqə</dt><dd>${tel ? `<a href="tel:${esc(tel)}">${esc(r.phone)}</a>` : "—"}</dd>
