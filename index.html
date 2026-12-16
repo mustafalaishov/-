@@ -66,6 +66,7 @@ dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{co
   <input id="q" type="search" placeholder="Ünvan, ad, nömrə və ya şikayət üzrə axtar">
   <div class="chips" id="fs"></div>
   <div class="chips" id="fi"></div>
+  <div class="chips" id="fi2"></div>
 </header>
 <main id="list"><div class="empty">Yüklənir…</div></main>
 <div id="ov"><div id="sheet"></div></div>
@@ -77,7 +78,7 @@ const CACHE_KEY = "complaints_cache_v2";
 const POLL_MS = 8000, FETCH_MS = 4500;
 const STATUSES = ["Gözləmədə", "Həll Olunub", "Əsassız Məlumat"];
 
-let rows = [], newestFirst = true, fStatus = "", fWho = "", snap = null, lastKey = "", loading = false;
+let rows = [], newestFirst = true, fStatus = "", fWho = "", fResp = "", snap = null, lastKey = "", loading = false;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cls = s => s === "Həll Olunub" ? "s-ok" : s === "Əsassız Məlumat" ? "s-bad" : "s-wait";
@@ -118,8 +119,8 @@ const COLS = [
   { k: "text",       names: ["sikayet"],                               pos: 4 },
   { k: "icraci",     names: ["icraci"],                                pos: 12 },  // M
   { k: "notes",      names: ["texniki qeyd"],                          pos: 14 },  // O
-  { k: "supervisor", names: ["mesul sexs"],                            pos: 15 },  // P
-  { k: "doneAt",     names: ["hell vaxti", "hell vaxt"],               pos: 16 },  // Q
+  { k: "supervisor", names: ["mesul sexs", "mesul sxs", "mesul", "responsible", "responsable"], pos: 15 },  // P
+  { k: "doneAt",     names: ["hell vaxti", "hell vaxt", "hell vaxti tarix"], pos: 16 },  // Q
   { k: "status",     names: ["status"],                                pos: 17 }   // R
 ];
 const colLetter = i => { let s = "", n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
@@ -282,7 +283,7 @@ async function load(manual) {
 }
 
 function render(force) {
-  const key = JSON.stringify([snap, fStatus, fWho, $("#q").value.trim(), newestFirst]);
+  const key = JSON.stringify([snap, fStatus, fWho, fResp, $("#q").value.trim(), newestFirst]);
   if (force !== true && key === lastKey) return;
   lastKey = key;
   const y = window.scrollY;
@@ -294,9 +295,12 @@ function render(force) {
   const whoMap = new Map(); rows.forEach(r => { const k = _fold(r.icraci); if (k && !whoMap.has(k)) whoMap.set(k, r.icraci.trim()); });
   const who = [...whoMap.entries()].sort((a, b) => a[1].localeCompare(b[1], "az"));
   $("#fi").innerHTML = chip("", !fWho, "Bütün icraçılar") + who.map(([k, l]) => chip(k, fWho === k, l)).join("");
+  const respMap = new Map(); rows.forEach(r => { const k = _fold(r.supervisor); if (k && !respMap.has(k)) respMap.set(k, r.supervisor.trim()); });
+  const resp = [...respMap.entries()].sort((a, b) => a[1].localeCompare(b[1], "az"));
+  $("#fi2").innerHTML = chip("", !fResp, "Bütün məsul şəxslər") + resp.map(([k, l]) => chip(k, fResp === k, l)).join("");
 
   const q = $("#q").value.trim().toLowerCase();
-  const list = rows.filter(r => (!fStatus || st(r) === fStatus) && (!fWho || _fold(r.icraci) === fWho) &&
+  const list = rows.filter(r => (!fStatus || st(r) === fStatus) && (!fWho || _fold(r.icraci) === fWho) && (!fResp || _fold(r.supervisor) === fResp) &&
     (!q || [r.address, r.name, r.phone, r.text, r.icraci, r.notes, r.supervisor, r.doneAt, r.status, ...(r.extra || []).map(x => x.v)].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => newestFirst ? ts(b.time) - ts(a.time) : ts(a.time) - ts(b.time));
   $("#list").innerHTML = list.length ? list.map(r => `
@@ -314,8 +318,7 @@ function openSheet(row) {
   const r = rows.find(x => String(x.row) === String(row)); if (!r) return;
   const tel = (r.phone || "").replace(/[^\d+]/g, "");
   $("#sheet").innerHTML = `
-    <div class="row">${badge(st(r))}<button class="ib" data-close="1">Bağla</button></div>
-    <h2 style="margin:10px 0 4px;font-size:18px">${esc(r.address || "Ünvan yoxdur")}</h2>
+    <h2 style="margin:0 0 4px;font-size:18px">${esc(r.address || "Ünvan yoxdur")}</h2>
     <p style="margin:0;white-space:pre-wrap">${esc(r.text)}</p>
     <dl><dt>Status</dt><dd>${badge(st(r))}</dd>
     <dt>Tarix</dt><dd>${esc(r.time || "—")}</dd>
@@ -325,7 +328,6 @@ function openSheet(row) {
     <dt>Texniki qeyd</dt><dd style="white-space:pre-wrap">${esc(r.notes || "—")}</dd>
     <dt>Məsul şəxs</dt><dd>${esc(r.supervisor || "—")}</dd>
     <dt>Həll vaxtı</dt><dd>${esc(r.doneAt || "—")}</dd>
-    ${r.status && r.status !== st(r) ? `<dt>Cədvəldəki status</dt><dd>${esc(r.status)}</dd>` : ""}
     ${(r.extra || []).map(x => `<dt>${esc(x.l)}</dt><dd style="white-space:pre-wrap">${esc(x.v)}</dd>`).join("")}</dl>
     <button class="ib" data-close="1" style="width:100%">Bağla</button>`;
   $("#ov").classList.add("open");
@@ -336,6 +338,7 @@ $("#sort").onclick = e => { newestFirst = !newestFirst; e.target.textContent = n
 $("#q").oninput = render;
 $("#fs").onclick = e => { const c = e.target.closest(".chip"); if (c) { fStatus = c.dataset.v; render(); } };
 $("#fi").onclick = e => { const c = e.target.closest(".chip"); if (c) { fWho = c.dataset.v; render(); } };
+$("#fi2").onclick = e => { const c = e.target.closest(".chip"); if (c) { fResp = c.dataset.v; render(); } };
 $("#list").onclick = e => { if (e.target.closest(".call")) return; const c = e.target.closest(".card"); if (c) openSheet(c.dataset.row); };
 $("#ov").onclick = e => { if (e.target.id === "ov" || e.target.closest("[data-close]")) $("#ov").classList.remove("open"); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#ov").classList.remove("open"); });
