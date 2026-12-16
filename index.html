@@ -45,6 +45,14 @@ main{padding:12px;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,m
 #ov{position:fixed;inset:0;background:#0007;display:none;z-index:9;align-items:flex-end;justify-content:center}
 #ov.open{display:flex}
 #sheet{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));animation:up .2s ease-out}
+#loginOv{position:fixed;inset:0;background:#0007;display:none;z-index:15;align-items:center;justify-content:center;padding:16px}
+#loginOv.open{display:flex}
+#loginBox{background:var(--card);width:100%;max-width:380px;border-radius:16px;padding:18px;border:1px solid var(--line);box-shadow:0 10px 30px #0005}
+.fg{display:flex;flex-direction:column;gap:10px;margin:12px 0}
+.fg label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+.act{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.btn-p{background:var(--brand);color:#fff;border:1px solid var(--brand);border-radius:10px;padding:8px 14px;font-weight:600}
+.role-tag{font-size:12px;padding:4px 9px;border-radius:99px;background:var(--okbg);color:var(--ok);font-weight:700}
 @keyframes up{from{transform:translateY(40px);opacity:.5}}
 @media(min-width:700px){#ov{align-items:center}#sheet{border-radius:18px}}
 dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{color:var(--mute);font-size:13px}dd{margin:0;word-break:break-word}
@@ -63,6 +71,8 @@ dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{co
 <header>
   <div class="top">
     <h1>İşıqlandırma şikayətləri</h1>
+    <span id="roleBadge" class="role-tag" style="display:none"></span>
+    <button class="ib" id="loginBtn" title="Giriş">Giriş</button>
     <button class="ib" id="sort" title="Çeşidləmə">↓ Yeni</button>
     <button class="ib" id="refresh" title="Yenilə"><span id="rf">⟳</span></button>
   </div>
@@ -74,6 +84,27 @@ dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{co
 </header>
 <main id="list"><div class="empty">Yüklənir…</div></main>
 <div id="ov"><div id="sheet"></div></div>
+
+<div id="loginOv" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+  <div id="loginBox">
+    <h2 id="loginTitle" style="margin:0 0 4px;font-size:18px">Sistemə giriş</h2>
+    <p id="loginSub" style="margin:0;font-size:13px;color:var(--mute)">E-poçt və şifrənizi daxil edin.</p>
+    <form id="loginForm" class="fg">
+      <label>E-poçt
+        <input id="loginEmail" type="email" autocomplete="username" required placeholder="nümunə@mail.com">
+      </label>
+      <label>Şifrə
+        <input id="loginPass" type="password" autocomplete="current-password" required placeholder="••••••••">
+      </label>
+      <div id="loginErr" class="err" style="padding:0;text-align:left;font-size:13px;display:none"></div>
+      <div class="act">
+        <button type="button" class="ib" id="loginCancel">Bağla</button>
+        <button type="submit" class="btn-p" id="loginSubmit">Daxil ol</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <button id="topbtn" title="Yuxarıya get" aria-label="Yuxarıya get">↑</button>
 <div id="toast"></div>
 
@@ -85,6 +116,7 @@ const STATUSES = ["Gözləmədə", "Həll Olunub", "Əsassız Məlumat"];
 
 let rows = [], newestFirst = true, fStatus = "", fWho = "", fResp = "", snap = null, lastKey = "", loading = false, lastOpenRow = null;
 let deepLinkBootstrapped = false, viewportTransitioning = false, viewportLayoutFrame = 0;
+let currentUser = null; // { email, role }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cls = s => s === "Həll Olunub" ? "s-ok" : s === "Əsassız Məlumat" ? "s-bad" : "s-wait";
@@ -253,7 +285,34 @@ function anyOk(tasks) {
   });
 }
 
+function hasAppsScript() {
+  return typeof google !== "undefined" && google.script && google.script.run;
+}
+
+function callAppsScript(fnName, ...args) {
+  return new Promise((resolve, reject) => {
+    if (!hasAppsScript()) {
+      reject(new Error("Google Apps Script mühiti aktiv deyil"));
+      return;
+    }
+    google.script.run
+      .withSuccessHandler(resolve)
+      .withFailureHandler(err => reject(new Error((err && err.message) || String(err || "Server xətası"))))
+      [fnName](...args);
+  });
+}
+
 async function fetchSheetData() {
+  if (currentUser && hasAppsScript()) {
+    try {
+      const vals = await callAppsScript("getSheetData", currentUser.role);
+      if (Array.isArray(vals) && vals.length > 1) {
+        return mapTable(vals[0], vals.slice(1));
+      }
+    } catch (_) {
+      // Fallback to public GViz/CSV if server call fails
+    }
+  }
   const tasks = [["GViz", viaGvizFetch()], ["CSV", viaCsvFetch()]];
   try { return await anyOk(tasks); }
   catch (e) {
@@ -400,6 +459,77 @@ async function copyItemLink(row) {
   ta.remove();
 }
 
+// ---- Giriş modalı və Apps Script doğrulaması ----
+function updateAuthUI() {
+  const badgeEl = $("#roleBadge");
+  const btnEl = $("#loginBtn");
+  if (currentUser) {
+    badgeEl.textContent = currentUser.role;
+    badgeEl.style.display = "inline-block";
+    btnEl.textContent = "Çıxış";
+    btnEl.title = currentUser.email;
+  } else {
+    badgeEl.style.display = "none";
+    btnEl.textContent = "Giriş";
+    btnEl.title = "Giriş";
+  }
+}
+
+function openLoginModal() {
+  if (currentUser) {
+    currentUser = null;
+    updateAuthUI();
+    toast("Çıxış edildi");
+    load(true);
+    return;
+  }
+  $("#loginErr").style.display = "none";
+  $("#loginErr").textContent = "";
+  $("#loginPass").value = "";
+  $("#loginOv").classList.add("open");
+  $("#loginEmail").focus();
+}
+
+function closeLoginModal() {
+  $("#loginOv").classList.remove("open");
+}
+
+$("#loginBtn").onclick = openLoginModal;
+$("#loginCancel").onclick = closeLoginModal;
+$("#loginOv").onclick = e => { if (e.target.id === "loginOv") closeLoginModal(); };
+
+$("#loginForm").onsubmit = async e => {
+  e.preventDefault();
+  const email = $("#loginEmail").value.trim();
+  const password = $("#loginPass").value;
+  const errEl = $("#loginErr");
+  const submitBtn = $("#loginSubmit");
+  errEl.style.display = "none";
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Yoxlanılır…";
+
+  try {
+    if (!hasAppsScript()) {
+      throw new Error("Bu səhifə hələ Google Apps Script Web App olaraq yayımlanmayıb.");
+    }
+    const res = await callAppsScript("checkAccess", email, password);
+    if (!res || res.status !== "success") {
+      throw new Error((res && res.message) || "E-poçt və ya şifrə yanlışdır.");
+    }
+    currentUser = { email, role: res.role || "User" };
+    updateAuthUI();
+    closeLoginModal();
+    toast(res.message || "Giriş uğurlu oldu");
+    load(true);
+  } catch (err) {
+    errEl.textContent = (err && err.message) || "Giriş xətası";
+    errEl.style.display = "block";
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = "Daxil ol";
+  }
+};
+
 $("#refresh").onclick = () => load(true);
 $("#sort").onclick = e => { newestFirst = !newestFirst; e.target.textContent = newestFirst ? "↓ Yeni" : "↑ Köhnə"; render(); };
 $("#q").oninput = render;
@@ -425,7 +555,12 @@ function closeSheet() {
 }
 $("#ov").onclick = e => { if (e.target.id === "ov" || e.target.closest("[data-close]")) closeSheet(); };
 $("#sheet").addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (b) copyItemLink(+b.dataset.share); });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if ($("#loginOv").classList.contains("open")) closeLoginModal();
+    else closeSheet();
+  }
+});
 window.addEventListener("hashchange", handleDirectRouteChange);
 window.addEventListener("popstate", handleDirectRouteChange);
 
