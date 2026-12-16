@@ -266,6 +266,7 @@ async function load(manual) {
     const data = await fetchSheetData();
     const sn = JSON.stringify(data);
     if (sn !== snap) { setRows(data, sn); render(); }
+    applyDeepLink();
     if (manual) toast("Yeniləndi");
   } catch (e) {
     const detail = esc(e && e.message ? e.message : "Bilinməyən xəta");
@@ -314,10 +315,21 @@ function render(force) {
   window.scrollTo(0, y);
 }
 
+const itemUrl = row => location.origin + location.pathname + location.search + "#id=" + row;
+
+function applyDeepLink() {
+  const m = location.hash.match(/id=(\d+)/);
+  if (!m) return;
+  const r = rows.find(x => String(x.row) === m[1]);
+  if (r) openSheet(r.row);
+  else if (!loading && snap) toast("Bu linkə uyğun qeyd tapılmadı");
+}
+
 function openSheet(row) {
   const r = rows.find(x => String(x.row) === String(row)); if (!r) return;
   const tel = (r.phone || "").replace(/[^\d+]/g, "");
   $("#sheet").innerHTML = `
+    <div class="row" style="margin-bottom:6px"><span></span><button class="ib" data-share="${r.row}" style="border-color:var(--brand);color:var(--brand);font-weight:700">Paylaş</button></div>
     <h2 style="margin:0 0 4px;font-size:18px">${esc(r.address || "Ünvan yoxdur")}</h2>
     <p style="margin:0;white-space:pre-wrap">${esc(r.text)}</p>
     <dl><dt>Status</dt><dd>${badge(st(r))}</dd>
@@ -330,7 +342,20 @@ function openSheet(row) {
     <dt>Həll vaxtı</dt><dd>${esc(r.doneAt || "—")}</dd>
     ${(r.extra || []).map(x => `<dt>${esc(x.l)}</dt><dd style="white-space:pre-wrap">${esc(x.v)}</dd>`).join("")}</dl>
     <button class="ib" data-close="1" style="width:100%">Bağla</button>`;
+  history.replaceState(null, "", "#id=" + r.row);
   $("#ov").classList.add("open");
+}
+
+async function copyItemLink(row) {
+  const url = itemUrl(row);
+  try { await navigator.clipboard.writeText(url); toast("Link kopyalandı"); return; }
+  catch (err) {}
+  const ta = document.createElement("textarea");
+  ta.value = url; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy") ? toast("Link kopyalandı") : toast("Kopyalama alınmadı"); }
+  catch (e2) { toast("Kopyalama alınmadı"); }
+  ta.remove();
 }
 
 $("#refresh").onclick = () => load(true);
@@ -340,12 +365,18 @@ $("#fs").onclick = e => { const c = e.target.closest(".chip"); if (c) { fStatus 
 $("#fi").onclick = e => { const c = e.target.closest(".chip"); if (c) { fWho = c.dataset.v; render(); } };
 $("#fi2").onclick = e => { const c = e.target.closest(".chip"); if (c) { fResp = c.dataset.v; render(); } };
 $("#list").onclick = e => { if (e.target.closest(".call")) return; const c = e.target.closest(".card"); if (c) openSheet(c.dataset.row); };
-$("#ov").onclick = e => { if (e.target.id === "ov" || e.target.closest("[data-close]")) $("#ov").classList.remove("open"); };
-document.addEventListener("keydown", e => { if (e.key === "Escape") $("#ov").classList.remove("open"); });
+function closeSheet() {
+  $("#ov").classList.remove("open");
+  if (/^#id=\d+/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+}
+$("#ov").onclick = e => { if (e.target.id === "ov" || e.target.closest("[data-close]")) closeSheet(); };
+$("#sheet").addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (b) copyItemLink(+b.dataset.share); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+window.addEventListener("hashchange", applyDeepLink);
 
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
-  if (Array.isArray(c) && c.length) { rows = c; snap = JSON.stringify(c); render(); }
+  if (Array.isArray(c) && c.length) { rows = c; snap = JSON.stringify(c); render(); applyDeepLink(); }
 } catch (e) {}
 load();
 setInterval(() => { if (!document.hidden && !$("#ov").classList.contains("open")) load(); }, POLL_MS);
