@@ -73,7 +73,7 @@ dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{co
 
 <script>
 const SHEET_ID = "1QflhPOsyVLxJGpqqB95lnjVhJmhwiAb-x39gkm0WWtA", TAB = "Şikayətlər";
-const CACHE_KEY = "complaints_cache_v1";
+const CACHE_KEY = "complaints_cache_v2";
 const POLL_MS = 8000, FETCH_MS = 4500;
 const STATUSES = ["Gözləmədə", "Həll Olunub", "Əsassız Məlumat"];
 
@@ -104,9 +104,44 @@ function ts(t) {
   if (!m) return 0;
   const dot = String(t).includes(".");
   const [d, mo] = dot ? [m[1], m[2]] : [m[2], m[1]];
-  return new Date(m[3], mo - 1, d, m[4] || 0, m[5] || 0).getTime();
+  const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
+  return new Date(y, mo - 1, d, m[4] || 0, m[5] || 0).getTime();
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2200); }
+
+// ---- Sütun xəritəsi: başlıq adına görə (Azərbaycan hərflərinə həssas deyil), tapılmasa sütun mövqeyinə görə ----
+const COLS = [
+  { k: "time",       names: ["zaman mohuru", "zaman", "tarix"],        pos: 0 },
+  { k: "name",       names: ["ad soyad"],                              pos: 1 },
+  { k: "phone",      names: ["elaqe nomresi", "elaqe", "telefon"],     pos: 2 },
+  { k: "address",    names: ["unvan"],                                 pos: 3 },
+  { k: "text",       names: ["sikayet"],                               pos: 4 },
+  { k: "icraci",     names: ["icraci"],                                pos: 12 },  // M
+  { k: "notes",      names: ["texniki qeyd"],                          pos: 14 },  // O
+  { k: "supervisor", names: ["mesul sexs"],                            pos: 15 },  // P
+  { k: "doneAt",     names: ["hell vaxti", "hell vaxt"],               pos: 16 },  // Q
+  { k: "status",     names: ["status"],                                pos: 17 }   // R
+];
+const colLetter = i => { let s = "", n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+
+function mapTable(heads, grid) {
+  const fh = heads.map(h => _fold(h)), idx = {}, used = new Set();
+  COLS.forEach(c => { const i = fh.findIndex(h => h && c.names.includes(h)); if (i >= 0) { idx[c.k] = i; used.add(i); } });
+  COLS.forEach(c => { if (!(c.k in idx) && !used.has(c.pos) && fh[c.pos] === "") { idx[c.k] = c.pos; used.add(c.pos); } });
+  const width = Math.max(heads.length, ...grid.map(r => r.length), 0);
+  const extra = [];                         // başqa sütunlar: başlığı olan və ya dolu olanlar itməsin
+  for (let i = 0; i < width; i++) {
+    if (used.has(i)) continue;
+    if ((heads[i] || "").trim() || grid.some(r => String(r[i] ?? "").trim())) extra.push(i);
+  }
+  const get = (r, i) => i === undefined ? "" : String(r[i] ?? "").trim();
+  return grid.map((r, n) => {
+    const o = { row: n + 2 };
+    COLS.forEach(c => { o[c.k] = get(r, idx[c.k]); });
+    o.extra = extra.map(i => ({ l: (heads[i] || "").trim() || "Sütun " + colLetter(i), v: get(r, i) })).filter(x => x.v);
+    return o;
+  }).filter(r => r.time || r.name || r.address || r.text);
+}
 
 function parseCsvRows(csvText) {
   const matrix = [];
@@ -127,39 +162,14 @@ function parseCsvRows(csvText) {
   }
   if (cell.length || row.length) { row.push(cell); matrix.push(row); }
   if (matrix.length < 2) throw new Error("CSV boşdur və ya giriş tələb olunur");
-  const headers = matrix[0].map(h => (h || "").trim().toLowerCase());
-  const cI = headers.indexOf("İcraçı".toLowerCase()), cS = headers.indexOf("status");
-  return matrix.slice(1).map((v, n) => ({
-    row: n + 2,
-    time: (v[0] || "").trim(),
-    name: (v[1] || "").trim(),
-    phone: (v[2] || "").trim(),
-    address: (v[3] || "").trim(),
-    text: (v[4] || "").trim(),
-    icraci: cI >= 0 ? (v[cI] || "").trim() : "",
-    status: cS >= 0 ? (v[cS] || "").trim() : "",
-    supervisor: (v[12] || "").trim(),
-    notes: (v[14] || "").trim(),
-    doneAt: (v[16] || "").trim()
-  })).filter(r => r.time || r.address || r.text);
+  return mapTable(matrix[0], matrix.slice(1));
 }
 
 function parseGvizJson(j) {
-  if (!j || !j.table || !Array.isArray(j.table.cols) || !Array.isArray(j.table.rows)) {
-    throw new Error("Cədvəl quruluşu oxunmadı");
-  }
-  const lab = j.table.cols.map(c => (c.label || "").trim().toLowerCase());
-  const ix = (n, d) => { const i = lab.indexOf(n.toLowerCase()); return i >= 0 ? i : d; };
-  const cI = ix("İcraçı", -1), cS = ix("Status", -1);
-  const g = (c, i) => { const x = c[i]; return x ? String(x.f ?? x.v ?? "") : ""; };
-  return j.table.rows.map((r, n) => {
-    const c = r.c || [];
-    return {
-      row: n + 2, time: g(c, 0), name: g(c, 1), phone: g(c, 2), address: g(c, 3), text: g(c, 4),
-      icraci: cI >= 0 ? g(c, cI) : "", status: cS >= 0 ? g(c, cS) : "",
-      supervisor: g(c, 12), notes: g(c, 14), doneAt: g(c, 16)
-    };
-  }).filter(r => r.time || r.address || r.text);
+  if (!j || !j.table || !Array.isArray(j.table.cols) || !Array.isArray(j.table.rows)) throw new Error("Cədvəl quruluşu oxunmadı");
+  const heads = j.table.cols.map(c => c.label || "");
+  const grid = j.table.rows.map(r => (r.c || []).map(x => x ? String(x.f ?? x.v ?? "") : ""));
+  return mapTable(heads, grid);
 }
 
 async function fetchT(url, ms, init) {
@@ -281,19 +291,20 @@ function render(force) {
     .map(([l, v, c]) => `<div class="${c}"><b>${v}</b><span>${l}</span></div>`).join("");
   const chip = (v, on, l, c) => `<button class="chip ${c || ""} ${on ? "on" : ""}" data-v="${esc(v)}">${esc(l)}</button>`;
   $("#fs").innerHTML = chip("", !fStatus, "Hamısı") + STATUSES.map(s => chip(s, fStatus === s, s, cls(s))).join("");
-  const who = [...new Set(rows.map(r => r.icraci.trim()).filter(Boolean))].sort();
-  $("#fi").innerHTML = chip("", !fWho, "Bütün icraçılar") + who.map(w => chip(w, fWho === w, w)).join("");
+  const whoMap = new Map(); rows.forEach(r => { const k = _fold(r.icraci); if (k && !whoMap.has(k)) whoMap.set(k, r.icraci.trim()); });
+  const who = [...whoMap.entries()].sort((a, b) => a[1].localeCompare(b[1], "az"));
+  $("#fi").innerHTML = chip("", !fWho, "Bütün icraçılar") + who.map(([k, l]) => chip(k, fWho === k, l)).join("");
 
   const q = $("#q").value.trim().toLowerCase();
-  const list = rows.filter(r => (!fStatus || st(r) === fStatus) && (!fWho || r.icraci.trim() === fWho) &&
-    (!q || [r.address, r.name, r.phone, r.text, r.icraci, r.notes].join(" ").toLowerCase().includes(q)))
+  const list = rows.filter(r => (!fStatus || st(r) === fStatus) && (!fWho || _fold(r.icraci) === fWho) &&
+    (!q || [r.address, r.name, r.phone, r.text, r.icraci, r.notes, r.supervisor, r.doneAt, r.status, ...(r.extra || []).map(x => x.v)].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => newestFirst ? ts(b.time) - ts(a.time) : ts(a.time) - ts(b.time));
   $("#list").innerHTML = list.length ? list.map(r => `
     <article class="card ${cls(st(r)).replace("s-", "a-")}" data-row="${r.row}">
       <div class="row">${badge(st(r))}<span class="time">${esc(r.time)}</span></div>
       <div class="addr">${esc(r.address || "Ünvan yoxdur")}</div>
       <div class="txt">${esc(r.text)}</div>
-      <div class="row foot"><div>${esc(r.name)}<br>İcraçı: ${esc(r.icraci || "—")}</div>
+      <div class="row foot"><div>${esc(r.name)}<br>İcraçı: ${esc(r.icraci || "—")}${r.supervisor ? " · Məsul: " + esc(r.supervisor) : ""}${r.doneAt ? "<br>Həll vaxtı: " + esc(r.doneAt) : ""}</div>
       ${r.phone ? `<a class="call" href="tel:${esc(r.phone.replace(/[^\d+]/g, ""))}">📞 Zəng et</a>` : ""}</div>
     </article>`).join("") : '<div class="empty">Heç bir şikayət tapılmadı.</div>';
   window.scrollTo(0, y);
@@ -313,7 +324,9 @@ function openSheet(row) {
     <dt>İcraçı</dt><dd>${esc(r.icraci || "—")}</dd>
     <dt>Texniki qeyd</dt><dd style="white-space:pre-wrap">${esc(r.notes || "—")}</dd>
     <dt>Məsul şəxs</dt><dd>${esc(r.supervisor || "—")}</dd>
-    <dt>Həll vaxtı</dt><dd>${esc(r.doneAt || "—")}</dd></dl>
+    <dt>Həll vaxtı</dt><dd>${esc(r.doneAt || "—")}</dd>
+    ${r.status && r.status !== st(r) ? `<dt>Cədvəldəki status</dt><dd>${esc(r.status)}</dd>` : ""}
+    ${(r.extra || []).map(x => `<dt>${esc(x.l)}</dt><dd style="white-space:pre-wrap">${esc(x.v)}</dd>`).join("")}</dl>
     <button class="ib" data-close="1" style="width:100%">Bağla</button>`;
   $("#ov").classList.add("open");
 }
