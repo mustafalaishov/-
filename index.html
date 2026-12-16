@@ -49,7 +49,7 @@ main{padding:12px;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,m
 @media(min-width:700px){#ov{align-items:center}#sheet{border-radius:18px}}
 dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{color:var(--mute);font-size:13px}dd{margin:0;word-break:break-word}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#16202a;color:#fff;padding:10px 18px;border-radius:99px;z-index:20;display:none}
-#topbtn{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:8;display:none;align-items:center;gap:6px;background:var(--brand);color:#fff;border:none;border-radius:12px;padding:9px 14px;font-size:14px;font-weight:700;box-shadow:0 3px 12px #0005;text-shadow:0 1px 2px #0007;white-space:nowrap}
+#topbtn{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:8;display:none;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;background:var(--brand);color:#fff;border:none;padding:0;font-size:20px;font-weight:700;line-height:1;box-shadow:0 3px 12px #0005;text-shadow:0 1px 2px #0007}
 #topbtn.show{display:inline-flex}
 #topbtn:active{filter:brightness(.88)}
 @media(prefers-reduced-motion:reduce){#topbtn{scroll-behavior:auto}}
@@ -74,7 +74,7 @@ dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{co
 </header>
 <main id="list"><div class="empty">Yüklənir…</div></main>
 <div id="ov"><div id="sheet"></div></div>
-<button id="topbtn" title="Yuxarıya get" aria-label="Yuxarıya get">↑ Yuxarıya get</button>
+<button id="topbtn" title="Yuxarıya get" aria-label="Yuxarıya get">↑</button>
 <div id="toast"></div>
 
 <script>
@@ -349,6 +349,7 @@ function openSheet(row) {
     ${(r.extra || []).map(x => `<dt>${esc(x.l)}</dt><dd style="white-space:pre-wrap">${esc(x.v)}</dd>`).join("")}</dl>
     <button class="ib" data-close="1" style="width:100%">Bağla</button>`;
   history.replaceState(null, "", "#id=" + r.row);
+  document.body.style.overflow = "hidden";   // scroll lock: page static, sheet scrolls
   $("#ov").classList.add("open");
 }
 
@@ -373,6 +374,7 @@ $("#fi2").onclick = e => { const c = e.target.closest(".chip"); if (c) { fResp =
 $("#list").onclick = e => { if (e.target.closest(".call")) return; const c = e.target.closest(".card"); if (c) openSheet(c.dataset.row); };
 function closeSheet() {
   $("#ov").classList.remove("open");
+  document.body.style.overflow = "";         // restore page scrolling
   if (/^#id=\d+/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
   // Post-modal state: keep list as-is, bring the record back into view and focus it
   if (lastOpenRow != null) {
