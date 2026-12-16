@@ -84,6 +84,7 @@ const POLL_MS = 8000, FETCH_MS = 4500;
 const STATUSES = ["Gözləmədə", "Həll Olunub", "Əsassız Məlumat"];
 
 let rows = [], newestFirst = true, fStatus = "", fWho = "", fResp = "", snap = null, lastKey = "", loading = false, lastOpenRow = null;
+let deepLinkBootstrapped = false, viewportTransitioning = false, viewportLayoutFrame = 0;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cls = s => s === "Həll Olunub" ? "s-ok" : s === "Əsassız Məlumat" ? "s-bad" : "s-wait";
@@ -271,7 +272,7 @@ async function load(manual) {
     const data = await fetchSheetData();
     const sn = JSON.stringify(data);
     if (sn !== snap) { setRows(data, sn); render(); }
-    applyDeepLink();
+    bootstrapDeepLink();
     if (manual) toast("Yeniləndi");
   } catch (e) {
     const detail = esc(e && e.message ? e.message : "Bilinməyən xəta");
@@ -322,7 +323,14 @@ function render(force) {
 
 const itemUrl = row => location.origin + location.pathname + location.search + "#id=" + row;
 
+function bootstrapDeepLink() {
+  if (deepLinkBootstrapped || viewportTransitioning) return;
+  deepLinkBootstrapped = true;
+  applyDeepLink();
+}
+
 function applyDeepLink() {
+  if (viewportTransitioning || $("#ov").classList.contains("open")) return;
   const m = location.hash.match(/id=(\d+)/);
   if (!m) return;
   const r = rows.find(x => String(x.row) === m[1]);
@@ -386,7 +394,11 @@ function closeSheet() {
 $("#ov").onclick = e => { if (e.target.id === "ov" || e.target.closest("[data-close]")) closeSheet(); };
 $("#sheet").addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (b) copyItemLink(+b.dataset.share); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
-window.addEventListener("hashchange", applyDeepLink);
+window.addEventListener("hashchange", () => {
+  if (viewportTransitioning) return;
+  deepLinkBootstrapped = false;
+  applyDeepLink();
+});
 
 // Floating "Yuxarıya get" control (passive scroll, no layout cost)
 window.addEventListener("scroll", () => {
@@ -394,14 +406,25 @@ window.addEventListener("scroll", () => {
 }, { passive: true });
 $("#topbtn").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
-// Responsive transitions: layout is pure CSS media queries; this only re-flows the
-// DOM safely (scroll preserved, cache untouched, deep-linked modal left open).
-window.addEventListener("resize", () => render());
-window.addEventListener("orientationchange", () => render());
+// Responsive viewport changes only re-flow the DOM. They must not be treated as
+// route changes: preserve the current modal/session state and ignore any hash
+// notification raised while mobile/desktop layout is being recalculated.
+function handleViewportLayoutChange() {
+  viewportTransitioning = true;
+  cancelAnimationFrame(viewportLayoutFrame);
+  render(); // CSS media queries handle layout; scroll and cache are preserved
+  viewportLayoutFrame = requestAnimationFrame(() => {
+    viewportLayoutFrame = requestAnimationFrame(() => {
+      viewportTransitioning = false;
+    });
+  });
+}
+window.addEventListener("resize", handleViewportLayoutChange);
+window.addEventListener("orientationchange", handleViewportLayoutChange);
 
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
-  if (Array.isArray(c) && c.length) { rows = c; snap = JSON.stringify(c); render(); applyDeepLink(); }
+  if (Array.isArray(c) && c.length) { rows = c; snap = JSON.stringify(c); render(); bootstrapDeepLink(); }
 } catch (e) {}
 load();
 setInterval(() => { if (!document.hidden && !$("#ov").classList.contains("open")) load(); }, POLL_MS);
