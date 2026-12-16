@@ -321,21 +321,45 @@ function render(force) {
   window.scrollTo(0, y);
 }
 
-const itemUrl = row => location.origin + location.pathname + location.search + "#id=" + row;
+const itemUrl = row => {
+  const url = new URL(location.href);
+  url.searchParams.delete("id");
+  url.hash = "id=" + row;
+  return url.toString();
+};
+
+function routeIdFromUrl() {
+  // Both formats are supported for compatibility: ?id=123 and #id=123.
+  const queryId = new URLSearchParams(location.search).get("id");
+  if (queryId && /^\d+$/.test(queryId)) return queryId;
+  const hashMatch = location.hash.match(/id=(\d+)/);
+  return hashMatch ? hashMatch[1] : "";
+}
 
 function bootstrapDeepLink() {
   if (deepLinkBootstrapped || viewportTransitioning) return;
+  if (!routeIdFromUrl()) { deepLinkBootstrapped = true; return; }
+  if (!rows.length) return; // wait for the first real data load, then evaluate once
   deepLinkBootstrapped = true;
-  applyDeepLink();
+  applyDeepLink("initial");
 }
 
-function applyDeepLink() {
-  if (viewportTransitioning || $("#ov").classList.contains("open")) return;
-  const m = location.hash.match(/id=(\d+)/);
-  if (!m) return;
-  const r = rows.find(x => String(x.row) === m[1]);
+function applyDeepLink(trigger) {
+  // Route evaluation is allowed only for page bootstrap and real navigation.
+  // Responsive viewport work never reaches this branch.
+  if (viewportTransitioning || (trigger !== "initial" && trigger !== "navigation")) return;
+  const id = routeIdFromUrl();
+  if (!id) return;
+  if ($("#ov").classList.contains("open") && String(lastOpenRow) === id) return;
+  const r = rows.find(x => String(x.row) === id);
   if (r) openSheet(r.row);
   else if (!loading && snap) toast("Bu linkə uyğun qeyd tapılmadı");
+}
+
+function handleDirectRouteChange() {
+  if (viewportTransitioning || !rows.length) return;
+  deepLinkBootstrapped = true;
+  applyDeepLink("navigation");
 }
 
 function openSheet(row) {
@@ -356,7 +380,10 @@ function openSheet(row) {
     <dt>Həll vaxtı</dt><dd>${esc(r.doneAt || "—")}</dd>
     ${(r.extra || []).map(x => `<dt>${esc(x.l)}</dt><dd style="white-space:pre-wrap">${esc(x.v)}</dd>`).join("")}</dl>
     <button class="ib" data-close="1" style="width:100%">Bağla</button>`;
-  history.replaceState(null, "", "#id=" + r.row);
+  const nextUrl = new URL(location.href);
+  nextUrl.searchParams.delete("id");
+  nextUrl.hash = "id=" + r.row;
+  history.replaceState(null, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
   document.body.style.overflow = "hidden";   // scroll lock: page static, sheet scrolls
   $("#ov").classList.add("open");
 }
@@ -383,7 +410,12 @@ $("#list").onclick = e => { if (e.target.closest(".call")) return; const c = e.t
 function closeSheet() {
   $("#ov").classList.remove("open");
   document.body.style.overflow = "";         // restore page scrolling
-  if (/^#id=\d+/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  if (routeIdFromUrl()) {
+    const nextUrl = new URL(location.href);
+    nextUrl.searchParams.delete("id");
+    nextUrl.hash = "";
+    history.replaceState(null, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
+  }
   // Post-modal state: keep list as-is, bring the record back into view and focus it
   if (lastOpenRow != null) {
     const el = document.querySelector(`.card[data-row="${lastOpenRow}"]`);
@@ -394,11 +426,8 @@ function closeSheet() {
 $("#ov").onclick = e => { if (e.target.id === "ov" || e.target.closest("[data-close]")) closeSheet(); };
 $("#sheet").addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (b) copyItemLink(+b.dataset.share); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
-window.addEventListener("hashchange", () => {
-  if (viewportTransitioning) return;
-  deepLinkBootstrapped = false;
-  applyDeepLink();
-});
+window.addEventListener("hashchange", handleDirectRouteChange);
+window.addEventListener("popstate", handleDirectRouteChange);
 
 // Floating "Yuxarıya get" control (passive scroll, no layout cost)
 window.addEventListener("scroll", () => {
@@ -406,9 +435,9 @@ window.addEventListener("scroll", () => {
 }, { passive: true });
 $("#topbtn").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
-// Responsive viewport changes only re-flow the DOM. They must not be treated as
-// route changes: preserve the current modal/session state and ignore any hash
-// notification raised while mobile/desktop layout is being recalculated.
+// Responsive viewport changes only re-flow the DOM. They do not read the URL,
+// evaluate search/hash route parameters, or emit a route trigger. This keeps
+// the current modal and session state unchanged across mobile/desktop toggles.
 function handleViewportLayoutChange() {
   viewportTransitioning = true;
   cancelAnimationFrame(viewportLayoutFrame);
@@ -421,6 +450,7 @@ function handleViewportLayoutChange() {
 }
 window.addEventListener("resize", handleViewportLayoutChange);
 window.addEventListener("orientationchange", handleViewportLayoutChange);
+if (window.visualViewport) window.visualViewport.addEventListener("resize", handleViewportLayoutChange);
 
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
