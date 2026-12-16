@@ -49,6 +49,10 @@ main{padding:12px;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,m
 @media(min-width:700px){#ov{align-items:center}#sheet{border-radius:18px}}
 dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{color:var(--mute);font-size:13px}dd{margin:0;word-break:break-word}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#16202a;color:#fff;padding:10px 18px;border-radius:99px;z-index:20;display:none}
+#topbtn{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:8;display:none;align-items:center;gap:6px;background:var(--brand);color:#fff;border:none;border-radius:12px;padding:9px 14px;font-size:14px;font-weight:700;box-shadow:0 3px 12px #0005;text-shadow:0 1px 2px #0007;white-space:nowrap}
+#topbtn.show{display:inline-flex}
+#topbtn:active{filter:brightness(.88)}
+@media(prefers-reduced-motion:reduce){#topbtn{scroll-behavior:auto}}
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 #rf{display:inline-block}.spin{animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -70,6 +74,7 @@ dl{margin:10px 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px}dt{co
 </header>
 <main id="list"><div class="empty">Yüklənir…</div></main>
 <div id="ov"><div id="sheet"></div></div>
+<button id="topbtn" title="Yuxarıya get" aria-label="Yuxarıya get">↑ Yuxarıya get</button>
 <div id="toast"></div>
 
 <script>
@@ -78,7 +83,7 @@ const CACHE_KEY = "complaints_cache_v2";
 const POLL_MS = 8000, FETCH_MS = 4500;
 const STATUSES = ["Gözləmədə", "Həll Olunub", "Əsassız Məlumat"];
 
-let rows = [], newestFirst = true, fStatus = "", fWho = "", fResp = "", snap = null, lastKey = "", loading = false;
+let rows = [], newestFirst = true, fStatus = "", fWho = "", fResp = "", snap = null, lastKey = "", loading = false, lastOpenRow = null;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const cls = s => s === "Həll Olunub" ? "s-ok" : s === "Əsassız Məlumat" ? "s-bad" : "s-wait";
@@ -327,6 +332,7 @@ function applyDeepLink() {
 
 function openSheet(row) {
   const r = rows.find(x => String(x.row) === String(row)); if (!r) return;
+  lastOpenRow = r.row;
   const tel = (r.phone || "").replace(/[^\d+]/g, "");
   $("#sheet").innerHTML = `
     <div class="row" style="margin-bottom:6px"><span></span><button class="ib" data-share="${r.row}" style="border-color:var(--brand);color:var(--brand);font-weight:700">Paylaş</button></div>
@@ -368,11 +374,28 @@ $("#list").onclick = e => { if (e.target.closest(".call")) return; const c = e.t
 function closeSheet() {
   $("#ov").classList.remove("open");
   if (/^#id=\d+/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  // Post-modal state: keep list as-is, bring the record back into view and focus it
+  if (lastOpenRow != null) {
+    const el = document.querySelector(`.card[data-row="${lastOpenRow}"]`);
+    if (el) { el.setAttribute("tabindex", "-1"); el.focus({ preventScroll: true }); el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    lastOpenRow = null;
+  }
 }
 $("#ov").onclick = e => { if (e.target.id === "ov" || e.target.closest("[data-close]")) closeSheet(); };
 $("#sheet").addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (b) copyItemLink(+b.dataset.share); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 window.addEventListener("hashchange", applyDeepLink);
+
+// Floating "Yuxarıya get" control (passive scroll, no layout cost)
+window.addEventListener("scroll", () => {
+  $("#topbtn").classList.toggle("show", window.scrollY > 480 && !$("#ov").classList.contains("open"));
+}, { passive: true });
+$("#topbtn").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+
+// Responsive transitions: layout is pure CSS media queries; this only re-flows the
+// DOM safely (scroll preserved, cache untouched, deep-linked modal left open).
+window.addEventListener("resize", () => render());
+window.addEventListener("orientationchange", () => render());
 
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
